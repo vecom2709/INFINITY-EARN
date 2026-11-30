@@ -47,6 +47,8 @@ if (!readVars().BUILD_AGENT_TOKEN) {
 }
 const vars = readVars();
 const names = ['MOCK_WEBHOOK_SECRET', 'DOWNLOAD_SIGNING_KEY', 'OWNER_PASSWORD_HASH', 'BACKUP_ENCRYPTION_KEY', 'BUILD_AGENT_TOKEN'];
+// Anbieterangaben (optional): nur übertragen, wenn sie in .dev.vars stehen – siehe scripts/seller-setup.ts.
+const optional = ['SELLER_NAME', 'SELLER_ADDRESS', 'SELLER_TAX_ID', 'SELLER_COUNTRY', 'SELLER_POSTCODE', 'SELLER_CITY', 'SELLER_PROVINCE'];
 for (const n of names) {
   if (!vars[n]) {
     console.error(`ABGEBROCHEN: ${n} fehlt in .dev.vars (npm run staging:secrets).`);
@@ -62,9 +64,9 @@ console.log(url ? `   ✓ ${url}` : out.split('\n').slice(-15).join('\n'));
 console.log('3/3 Geheimnisse übertragen (gebündelt, Werte nie in der Konsole) …');
 const tmp = join(mkdtempSync(join(tmpdir(), 'ie-sec-')), 'secrets.json');
 try {
-  writeFileSync(tmp, JSON.stringify(Object.fromEntries(names.map((n) => [n, vars[n]]))), { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(Object.fromEntries([...names, ...optional.filter((n) => vars[n])].map((n) => [n, vars[n]]))), { mode: 0o600 });
   run(`${npx} wrangler secret bulk "${tmp}"`);
-  names.forEach((n) => console.log(`   ✓ ${n}`));
+  [...names, ...optional.filter((n) => vars[n])].forEach((n) => console.log(`   ✓ ${n}`));
 } finally {
   rmSync(tmp, { force: true });
 }
