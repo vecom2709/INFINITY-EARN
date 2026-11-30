@@ -34,6 +34,18 @@ namespace InfinityEarn.WinLagerSetup
             try { File.AppendAllText(logPath, DateTime.Now.ToString("s") + " " + msg + Environment.NewLine, Encoding.UTF8); } catch { }
         }
 
+        /// <summary>Wiederholt einen Dateizugriff kurz, wenn die Datei vorübergehend gesperrt ist (z. B. durch einen Virenscanner direkt nach dem Schreiben).</summary>
+        static void Retry(string what, Action action)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { action(); return; }
+                catch (IOException ex) { if (attempt >= 10) throw; Log(what + ": gesperrt (" + ex.GetType().Name + ") - Versuch " + (attempt + 1)); }
+                catch (UnauthorizedAccessException ex) { if (attempt >= 10) throw; Log(what + ": gesperrt (" + ex.GetType().Name + ") - Versuch " + (attempt + 1)); }
+                System.Threading.Thread.Sleep(300);
+            }
+        }
+
         static int Done(int code, string msg)
         {
             Log("exit " + code + ": " + msg);
@@ -56,7 +68,7 @@ namespace InfinityEarn.WinLagerSetup
             }
             catch (Exception ex)
             {
-                return Done(5, T("Fehler: ", "Errore: ", "Error: ") + ex.Message);
+                return Done(5, T("Fehler: ", "Errore: ", "Error: ") + ex.GetType().Name + ": " + ex.Message);
             }
         }
 
@@ -178,8 +190,8 @@ namespace InfinityEarn.WinLagerSetup
             if (ProgramRunning()) return Done(4, Running);
             try { if (File.Exists(exe)) File.Delete(exe); }
             catch (Exception) { return Done(4, Running); }
-            foreach (var f in new[] { "install.json", SetupData.ExeName + ".new" }) { var p = Path.Combine(dir, f); if (File.Exists(p)) File.Delete(p); }
-            if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath);
+            foreach (var f in new[] { "install.json", SetupData.ExeName + ".new" }) { var p = Path.Combine(dir, f); Retry("Löschen " + f, () => { if (File.Exists(p)) File.Delete(p); }); }
+            Retry("Verknüpfung", () => { if (File.Exists(ShortcutPath)) File.Delete(ShortcutPath); });
             Registry.CurrentUser.DeleteSubKeyTree(KeyPath, false);
             string uninst = Path.Combine(dir, "uninstall.exe");
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
@@ -190,8 +202,8 @@ namespace InfinityEarn.WinLagerSetup
             }
             else
             {
-                if (File.Exists(uninst)) File.Delete(uninst);
-                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                Retry("Deinstallationsprogramm", () => { if (File.Exists(uninst)) File.Delete(uninst); });
+                Retry("Programmordner", () => { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); });
             }
             Log("uninstalled from " + dir);
             return silent ? 0 : Done(0, SetupData.ProductName + T(" wurde entfernt. Ihre Daten bleiben erhalten in:\n", " è stato rimosso. I vostri dati restano in:\n", " has been removed. Your data is kept in:\n") + DataDir);

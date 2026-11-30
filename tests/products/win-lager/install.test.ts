@@ -45,6 +45,12 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
   const work = mkdtempSync(join(tmpdir(), 'iewt-'));
   const data = join(work, 'kundendaten');
   const env = { ...process.env, INFINITY_DATA_DIR: data };
+  /** Startet Installations- oder Deinstallationsprogramm; bei einem Fehler steht dessen eigene Meldung in der Testausgabe. */
+  const setup = (file: string, args: string[]): number | null => {
+    const r = spawnSync(file, args, { env, encoding: 'utf8' });
+    if (r.status !== 0) console.log(`SETUP ${args.join(' ')} -> ${r.status}: ${String(r.stderr).trim().slice(0, 400)}`);
+    return r.status;
+  };
   try {
     const v1 = buildWinLager({ company: 'Testfirma Müller & Söhne', color: '#0F766E', lang: 'de', country: 'DE', productId: ID, version: '1.0.0', outDir: join(work, 'v1') });
     const v2 = buildWinLager({ company: 'Testfirma Müller & Söhne', color: '#0F766E', lang: 'de', country: 'DE', productId: ID, version: '1.1.0', outDir: join(work, 'v2') });
@@ -61,7 +67,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
     assert.equal(regValue('DisplayVersion'), null);
 
     // PR-157-01 / PR-158-01: echte Installation auf diesem Windows
-    assert.equal(spawnSync(v1.setup, ['/S'], { env }).status, 0);
+    assert.equal(setup(v1.setup, ['/S']), 0);
     const exe = join(DIR, `${ID}.exe`);
     assert.ok(existsSync(exe) && existsSync(join(DIR, 'uninstall.exe')) && existsSync(join(DIR, 'install.json')));
     assert.equal(regValue('DisplayVersion'), '1.0.0');
@@ -71,7 +77,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
     assert.equal(signatureStatus(exe), 'NotSigned');
 
     // PR-157-03: Daten überleben den Neustart (zwei getrennte Prozesse)
-    assert.equal(spawnSync(exe, ['--add-article', 'A-100', 'Schraube M6', '0,15', '250'], { env }).status, 0);
+    assert.equal(setup(exe, ['--add-article', 'A-100', 'Schraube M6', '0,15', '250']), 0);
     const report = join(work, 'check.json');
     const shot = join(work, 'programm.png');
     assert.equal(spawnSync(exe, ['--check', report, shot], { env, timeout: 60_000 }).status, 0);
@@ -83,7 +89,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
     assert.ok(r1.controls > 40, 'echte Oberfläche aufgebaut');
     assert.equal(r1.exe.toLowerCase(), exe.toLowerCase(), 'die installierte Datei lief');
     assert.ok(statSync(shot).size > 10_000, 'Bildschirmfoto des laufenden Programms');
-    assert.equal(spawnSync(exe, ['--add-article', 'A-100', 'doppelt', '1', '1'], { env }).status, 1, 'Fachregel greift auch im installierten Programm');
+    assert.equal(setup(exe, ['--add-article', 'A-100', 'doppelt', '1', '1']), 1, 'Fachregel greift auch im installierten Programm');
     // Gleichzeitige Zugriffe verlieren keine Daten (gefundener Fehler: parallele Speicherungen)
     const parallel = ['P-1', 'P-2', 'P-3'].map((sku) => new Promise<number>((res) => spawn(exe, ['--add-article', sku, `Parallel ${sku}`, '1,00', '1'], { env, stdio: 'ignore' }).on('exit', (c) => res(c ?? -1))));
     assert.deepEqual(await Promise.all(parallel), [0, 0, 0]);
@@ -99,7 +105,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
       const blocked = spawnSync(v2.setup, ['/S'], { env, encoding: 'utf8' });
       assert.equal(blocked.status, 4);
       assert.equal(regValue('DisplayVersion'), '1.0.0', 'Version unverändert');
-      assert.equal(spawnSync(join(DIR, 'uninstall.exe'), ['/uninstall', '/S'], { env }).status, 4, 'auch Deinstallation wartet, bis das Programm geschlossen ist');
+      assert.equal(setup(join(DIR, 'uninstall.exe'), ['/uninstall', '/S']), 4, 'auch Deinstallation wartet, bis das Programm geschlossen ist');
       assert.ok(existsSync(exe), 'nichts entfernt');
     } finally {
       running.kill();
@@ -108,7 +114,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
     }
 
     // PR-158-04: Update auf 1.1.0 erhält die Kundendaten
-    assert.equal(spawnSync(v2.setup, ['/S'], { env }).status, 0);
+    assert.equal(setup(v2.setup, ['/S']), 0);
     assert.equal(regValue('DisplayVersion'), '1.1.0');
     assert.equal(spawnSync(exe, ['--check', report], { env, timeout: 60_000 }).status, 0);
     const r2 = JSON.parse(readFileSync(report, 'utf8')) as { version: string; articles: { sku: string; stock: number }[] };
@@ -118,7 +124,7 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
 
     // PR-157-02: Deinstallation entfernt nur eigene Dateien; fremde Datei und Kundendaten bleiben
     writeFileSync(join(DIR, 'notiz-des-kunden.txt'), 'nicht löschen');
-    assert.equal(spawnSync(join(DIR, 'uninstall.exe'), ['/uninstall', '/S'], { env }).status, 0);
+    assert.equal(setup(join(DIR, 'uninstall.exe'), ['/uninstall', '/S']), 0);
     assert.ok(await until(() => !existsSync(join(DIR, 'uninstall.exe'))), 'Deinstallationsprogramm entfernt sich');
     assert.equal(existsSync(exe), false);
     assert.equal(regValue('DisplayVersion'), null, 'Eintrag in „Apps & Features“ entfernt');
@@ -129,8 +135,8 @@ test('Windows: Installer installiert, Programm startet und speichert, Update erh
 
     // Ohne fremde Dateien verschwindet der Ordner vollständig
     rmSync(join(DIR, 'notiz-des-kunden.txt'));
-    assert.equal(spawnSync(v2.setup, ['/S'], { env }).status, 0);
-    assert.equal(spawnSync(join(DIR, 'uninstall.exe'), ['/uninstall', '/S'], { env }).status, 0);
+    assert.equal(setup(v2.setup, ['/S']), 0);
+    assert.equal(setup(join(DIR, 'uninstall.exe'), ['/uninstall', '/S']), 0);
     assert.ok(await until(() => !existsSync(DIR)), 'Programmordner vollständig entfernt');
   } finally {
     cleanup();

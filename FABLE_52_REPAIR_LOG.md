@@ -71,3 +71,10 @@ Jede Zeile: Ursache → Nachweis des Fehlers → Änderung → Regressionstest �
 - **Änderung:** Das Installationsprogramm wiederholt das Schreiben bis zu achtmal im Abstand von 0,4 Sekunden, wenn der Ordner verschwindet oder kurz gesperrt ist (`products/win-lager/setup/Setup.cs`).
 - **Test:** `tests/products/win-lager/install.test.ts` lokal dreimal hintereinander bestanden; maßgeblich ist der nächste CI-Lauf auf dem Windows-Server.
 - **Einordnung:** Für Kunden nur relevant, wenn sie innerhalb etwa einer Sekunde nach dem Entfernen neu installieren. Mit der heutigen Tiefenprüfung hatte der Fehler nichts zu tun.
+
+## Nachtrag 30.11.2026 – Windows-Test erneut gescheitert; Diagnose vom 16.11. berichtigt
+- **Was geschah:** Der CI-Lauf zu Commit c06f900 scheiterte an derselben Stelle wie am 16.11. (Zeile 133 des Installationstests, Fehler 5).
+- **Berichtigung:** Am 16.11. wurde die Neuinstallation als Ursache angenommen. Zeile 133 ist aber der Aufruf des **Deinstallationsprogramms** unmittelbar nach einer Neuinstallation. Die damalige Änderung (Wiederholung beim Schreiben der Installation) traf die Ursache nicht; der grüne Folgelauf war Zufall.
+- **Wahrscheinliche Ursache:** Eine gerade geschriebene Datei ist beim Löschen noch kurz gesperrt (auf dem Windows-Server etwa durch den Virenscanner). Belegt ist das nicht – die Fehlermeldung des Programms wurde bisher nicht ausgegeben.
+- **Änderung:** Das Deinstallationsprogramm wiederholt Löschvorgänge bis zu zehnmal im Abstand von 0,3 Sekunden. Fehlermeldungen nennen jetzt die Art des Fehlers. Der Test gibt bei einem unerwarteten Ergebnis die Meldung des Programms aus.
+- **Stand:** lokal dreimal bestanden. Weil der Fehler nur gelegentlich auftritt, beweist ein grüner CI-Lauf die Behebung nicht; tritt er wieder auf, steht die genaue Ursache jetzt im Protokoll.
