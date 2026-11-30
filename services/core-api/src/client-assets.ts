@@ -68,13 +68,17 @@ export function scanUpload(kind: Exclude<AssetKind, 'access'>, filename: string,
     case 'webp': if (!(head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP')) return res(false, 'Inhalt ist kein WebP'); break;
     case 'pdf': {
       if (!head.startsWith('%PDF-')) return res(false, 'Inhalt ist kein PDF');
-      if (/\/(JavaScript|JS|Launch|EmbeddedFile)\b/.test(latin1(b))) return res(false, 'PDF mit eingebettetem Skript oder Dateianhang – nicht erlaubt');
+      // PDF-Namen dürfen Zeichen als #xx schreiben („/J#61vaScript“) – vor dem Vergleich auflösen, sonst lässt sich die Prüfung umgehen.
+      const names = latin1(b).replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+      if (/\/(JavaScript|JS|Launch|EmbeddedFile|SubmitForm|ImportData|XFA|RichMedia|GoToE|GoToR)(?![A-Za-z])/.test(names)) return res(false, 'PDF mit eingebettetem Skript, Formularversand, Dateianhang oder Programmaufruf – nicht erlaubt');
       break;
     }
     case 'docx': case 'xlsx': case 'pptx': {
       const all = latin1(b);
       if (!startsWith(b, [0x50, 0x4b, 0x03, 0x04]) || !all.includes('[Content_Types].xml')) return res(false, 'Inhalt ist keine Office-Datei');
-      if (all.includes('vbaProject.bin')) return res(false, 'Office-Datei mit Makros – nicht erlaubt');
+      if (all.includes('vbaProject.bin') || all.includes('vbaData.xml')) return res(false, 'Office-Datei mit Makros – nicht erlaubt');
+      if (/oleObject\d*\.bin|\/activeX\/|\/embeddings\//i.test(all)) return res(false, 'Office-Datei mit eingebettetem Objekt oder Steuerelement – nicht erlaubt');
+      if (/\/externalLinks\//i.test(all)) return res(false, 'Office-Datei mit Verknüpfung zu einer fremden Datei – nicht erlaubt');
       break;
     }
     case 'csv': case 'txt': case 'json': {

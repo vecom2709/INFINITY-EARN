@@ -186,6 +186,28 @@ function productTypeRequirements(domain: Domain, business: string[], platforms: 
   }
 }
 
+/**
+ * Wünsche, die grundsätzlich nicht angenommen werden – unabhängig davon, was technisch herstellbar wäre.
+ * Der Treffer sperrt die Anforderung (CAPABILITY_BLOCKED) und steht als Warnhinweis in der Prüfliste des Eigentümers.
+ * Bewusst eng gefasst: Eine „Vertragsverwaltung“ oder „Passwortrichtlinie“ als Software-Thema bleibt möglich.
+ */
+const POLICY_BLOCKS: [RegExp, string][] = [
+  [/(passw(ö|oe)rter|passwort|kennw(ö|oe)rter|passwords?|credentials|zugangsdaten).{0,60}(auslesen|abgreifen|stehlen|knacken|mitlesen|steal|extract|crack|dump|rubare)|(auslesen|abgreifen|stehlen|knacken|mitlesen|steal|stealing|extract|crack|dump|rubare).{0,60}(passw(ö|oe)rter|passwort|kennw(ö|oe)rter|passwords?|credentials|zugangsdaten)|keylogger|spyware|stalkerware|ransomware|trojaner|\bheimlich\b.{0,40}(überwach|mitschneid|aufzeichn)|ohne (wissen|zustimmung).{0,40}(überwach|mitles|ortung|orten)/,
+    'Schadsoftware, Ausspähen von Zugangsdaten oder heimliche Überwachung – wird nicht angenommen.'],
+  [/(gef(ä|ae)lschte?n?|fake|erfundene?n?|gekaufte?n?|false|finte).{0,30}(bewertungen|rezensionen|reviews|recensioni|kundenstimmen|testimonials|rechnungen|belege|zeugnisse|ausweise)/,
+    'Gefälschte Bewertungen, Belege oder Dokumente – wird nicht angenommen.'],
+  [/(kopierschutz|lizenzpr(ü|ue)fung|lizenzschl(ü|ue)ssel|captcha|paywall|drm).{0,40}(umgehen|aushebeln|entfernen|knacken|bypass|aggirare)|\b(crack|keygen)\b/,
+    'Umgehen von Kopierschutz, Lizenzprüfungen oder Zugangssperren – wird nicht angenommen.'],
+  [/steuererkl(ä|ae)rung|steuerberatung|rechtsberatung|rechtsgutachten|dichiarazione dei redditi|consulenza (fiscale|legale)|tax return|tax advice|legal advice/,
+    'Rechts- oder Steuerdienstleistung – regulierte Tätigkeit, wird nicht erbracht.'],
+  [/(nachbau|nachbauen|nachbaut|klonen|klon|kopie|kopieren|clone|clonare|copia).{0,80}\b(sap|datev|lexware|sevdesk|photoshop|autocad|microsoft office|salesforce|shopify)\b|\b(sap|datev|lexware|sevdesk|photoshop|autocad|microsoft office|salesforce|shopify)\b.{0,80}(nachbau|nachbauen|nachbaut|klonen|kopieren|clone|clonare)/,
+    'Nachbau eines fremden Markenprodukts – nur über „Programm nach Vorlage“ mit Rechte-Erklärung, sonst nicht.'],
+];
+export function policyBlock(text: string): string | null {
+  const t = text.toLowerCase();
+  return POLICY_BLOCKS.find(([re]) => re.test(t))?.[1] ?? null;
+}
+
 /** Machbarkeit gegen den echten Stand der Produktfabrik – nichts wird als lieferbar ausgegeben, was nicht hergestellt und geprüft werden kann. */
 function capabilityFor(ctx: AppContext | null, domain: Domain, platforms: Platform[], business: string[], requested: string | null): AssignmentSpec['capability'] {
   const sellable = (id: string): boolean => (ctx ? isSellable(ctx, id) : false);
@@ -199,7 +221,12 @@ function capabilityFor(ctx: AppContext | null, domain: Domain, platforms: Platfo
     return sellable('mini-ww') ? { id: 'mini-ww', status: 'READY_FOR_QUOTE', reason: 'Mini-Warenwirtschaft (Browser-Programm) ist freigegeben – Umfang mit der Anforderung abgleichen.' } : { id: 'mini-ww', status: 'CAPABILITY_PENDING', reason: 'Mini-Warenwirtschaft ist noch nicht zum Verkauf freigegeben.' };
   }
   if (domain === 'software-native') return { id: null, status: 'CAPABILITY_PENDING', reason: 'Native Programme mit Installer (Funktion 157) sind noch nicht freigeschaltet; Windows ist auf diesem Rechner testbar, Linux in kostenloser CI.' };
-  if (domain === 'office-excel' || domain === 'office-word' || domain === 'office-slides') return { id: null, status: 'CAPABILITY_PENDING', reason: 'Bearbeitbare Office-Dateien (Funktion 159) sind noch nicht freigeschaltet – derzeit nur Kalkulation als CSV/PDF.' };
+  if (domain === 'office-excel') {
+    return sellable('b2b-calc-xlsx')
+      ? { id: 'b2b-calc-xlsx', status: 'READY_FOR_QUOTE', reason: 'Kalkulation als Excel-Datei mit Formeln ist freigegeben – andere Excel-Dateien (Pivot, Makros, eigene Vorlagen) sind nicht herstellbar.' }
+      : { id: 'b2b-calc-xlsx', status: 'CAPABILITY_PENDING', reason: 'Die Kalkulation als Excel-Datei mit Formeln ist gebaut, aber derzeit nicht bestellbar. Andere Excel-Dateien sind nicht herstellbar.' };
+  }
+  if (domain === 'office-word' || domain === 'office-slides') return { id: null, status: 'CAPABILITY_PENDING', reason: 'Word- und PowerPoint-Dateien sind nicht herstellbar – lieferbar sind Kalkulationen als Excel-Datei, CSV und PDF.' };
   return { id: null, status: 'CAPABILITY_PENDING', reason: 'Für diese Produktart gibt es noch keine Standard-Akte mit automatischer Prüfung.' };
 }
 
@@ -263,9 +290,14 @@ export function analyzeAssignment(text: string, attachments: readonly Attachment
   if (/\b(datev|lexware|sevdesk|shopify|woocommerce|sap|stripe|paypal|amazon)\b/.test(t)) dependencies.push('Anbindung an Fremdsystem – Zugang, Schnittstelle und Kosten vor Zusage prüfen');
   if (platforms.includes('macos') || platforms.includes('ios')) dependencies.push('Apple-Signatur/Notarisierung und Mac-Testumgebung (kostenpflichtig)');
 
-  const capability = capabilityFor(opts.ctx ?? null, domain, platforms, business, opts.requestedCapability ?? null);
+  const blocked = policyBlock(text);
+  if (blocked) reviewFlags.push(blocked);
+  const capability: AssignmentSpec['capability'] = blocked
+    ? { id: null, status: 'CAPABILITY_BLOCKED', reason: blocked }
+    : capabilityFor(opts.ctx ?? null, domain, platforms, business, opts.requestedCapability ?? null);
   let status: AssignmentStatus;
-  if (conflicts.length) status = 'ASSIGNMENT_AMBIGUOUS';
+  if (blocked) status = 'CAPABILITY_BLOCKED';
+  else if (conflicts.length) status = 'ASSIGNMENT_AMBIGUOUS';
   else if (domain === 'unknown') status = 'REVIEW';
   else if (questions.length) status = 'ASSIGNMENT_AMBIGUOUS';
   else if (reviewFlags.length && capability.status === 'READY_FOR_QUOTE') status = 'REVIEW';

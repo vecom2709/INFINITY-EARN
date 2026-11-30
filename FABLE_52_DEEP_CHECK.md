@@ -16,7 +16,7 @@ Funktionsmatrix ändert sich nur, wenn der offene Rest einer Funktion wegfällt.
 | M3 Recht und Freigaben | 6 | **Durchgang 3 erledigt (16.11.2026)** – 5 mit Grenzfällen und im Browser geprüft, 1 nur über automatische Tests |
 | M4 Steuerung, Markt, Marketing | 19 | **Durchgang 4 erledigt (16.11.2026)** – 5 mit Grenzfällen und im Browser geprüft, 14 nur über automatische Tests |
 | M5 Sichtbarkeit, Vertrauen, Bedienbarkeit | 9 | **Durchgang 5 erledigt (16.11.2026)** – 6 an echten Ausgaben und im Browser geprüft, 3 nur über automatische Tests |
-| M6 | 23 | offen |
+| M6 Dateien, Aufträge, Programme, Reichweite | 23 | **Durchgang 6 erledigt (30.11.2026)** – 9 mit Grenzfällen geprüft (teils in früheren Durchgängen), 14 nur über automatische Tests |
 
 ## Durchgang 1 – M1 (16.11.2026)
 
@@ -191,3 +191,51 @@ Regressionstests: `tests/integration/deepcheck-visibility.test.ts`.
 - Ob Suchmaschinen die Seiten tatsächlich aufnehmen – im Testbetrieb sind sie bewusst gesperrt (noindex).
 - Bedienung nur mit Tastatur und mit Screenreader; Breiten zwischen 320 und 1440 px nur an den Rändern.
 - Verwaltungsseiten bei schmaler Breite.
+
+## Durchgang 6 – M6 Dateien, Aufträge, Programme, Reichweite (30.11.2026)
+
+**Methode:** Upload-Prüfung für Kundendateien mit 24 getarnten und riskanten Dateien angegriffen. Auftragsanalyse mit
+zehn Kundentexten befragt, darunter unzulässige Wünsche. Download-Berechtigung im Quelltext nachvollzogen. Mehrere
+Funktionen dieses Bereichs waren schon in früheren Durchgängen geprüft und sind hier nur zugeordnet.
+
+| Nr. | Funktion | Geprüft | Ergebnis |
+|---|---|---|---|
+| 161 | Kundendateien und Zugänge | 24 Dateien gegen die Upload-Prüfung | bestanden nach Reparatur (siehe Funde) |
+| 156 | Auftragsanforderung verstehen | zehn Kundentexte | bestanden nach Reparatur (siehe Funde) |
+| 165 | Übergabe und Rechte | Download nur mit Schlüssel des Kunden, bestätigter Zahlung und stimmiger Prüfsumme (Quelltext und vorhandene Tests) | bestanden; Datei nicht im Browser heruntergeladen |
+| 29, 105, 159 | Produktkombinationen, konfigurierbare Produkte, Office-Produktion | in Durchgang 2 an echten Dateien | bestanden nach Reparatur dort |
+| 71, 125 | Katalog, Vertrauenspass | in Durchgang 5 | bestanden nach Reparatur dort |
+| 157 | Programme mit Installer | Installationstest lokal dreimal und in der CI; Wiederholung beim Schreiben ergänzt (16.11.) | bestanden |
+| 50, 128, 132, 135, 138, 139, 140, 147, 148, 149, 151, 155, 158, 164 | Portfolio, Altlasten-Bericht, Zeitpunkt, Bedarfsseiten, Antwort-Warteschlange, Partner, erste Kunden, Suchabsicht, Ratgeber, Verbreitung, Landingpage, Funnel, Testlabor, Abnahme | nein | nur durch automatische Tests belegt |
+
+### Funde und Reparaturen
+
+| Fund | Schwere | Stand |
+|---|---|---|
+| Upload nahm PDFs mit getarnten Skript-Befehlen an („/J#61vaScript“, „/L#61unch“) | P2 | behoben – die #xx-Schreibweise wird vor der Prüfung aufgelöst |
+| Upload nahm PDFs mit Formularversand, XFA-Formularen, Datenimport und eingebetteten Medien an | P3 | behoben |
+| Upload nahm Office-Dateien mit eingebetteten Objekten, Steuerelementen und Verknüpfungen zu fremden Dateien an | P2 | behoben |
+| Auftragsanalyse meldete bei Excel-Wünschen „nur CSV/PDF“, obwohl es die Excel-Datei gibt | P3 | behoben – ordnet der Excel-Kalkulation zu |
+| Unzulässige Wünsche (Zugangsdaten ausspähen, heimliche Überwachung, gefälschte Bewertungen, Kopierschutz umgehen, Steuererklärung, Nachbau fremder Markenprodukte) landeten ohne Warnhinweis in der Prüfliste | P2 | behoben – gesperrt, mit Grund für den Eigentümer |
+| Texte für den Webshop werden keiner Produktart zugeordnet, obwohl es „KI-Texte“ gibt | P4 | **offen** – die Produktart ist ohnehin nicht bestellbar (Abo-Token fehlt) |
+| Eine Artikelnummer aus 32 Hex-Zeichen in einer CSV-Datei wird als Zugangsdaten abgelehnt | P4 | **offen** – bewusst streng; Fehlalarm möglich |
+
+Regressionstests: `tests/integration/deepcheck-intake.test.ts`.
+
+### Grenzen der Upload-Prüfung
+
+- PDFs können Inhalte in komprimierten Objektströmen verbergen; die Prüfung liest nur den unkomprimierten Teil.
+- Die Wortlisten für unzulässige Wünsche erkennen übliche Formulierungen, keine beliebige Umschreibung. Die Sperre
+  ersetzt nicht die Prüfung durch den Eigentümer – unklare Anfragen bleiben in seiner Prüfliste.
+
+### Nicht geprüft in diesem Durchgang
+
+- Hochladen einer Datei über das Portal im Browser (nur die Prüfung selbst).
+- Partner- und Empfehlungsprovisionen, Funnel und Auswertungen mit vielen Aufträgen.
+- Windows 10.
+
+## Gesamtstand der Tiefenprüfung (30.11.2026)
+
+Alle sieben Bereiche sind einmal durchlaufen. Von 86 teilweise umgesetzten Funktionen wurden 36 mit Grenzfällen,
+an echten Dateien oder im Browser geprüft; 50 sind weiterhin nur durch automatische Tests belegt. Keine Funktion ist
+dadurch „produktionsreif“ geworden: Dafür fehlen die zwölf Live-Freigaben und die jeweils offenen Reste.
